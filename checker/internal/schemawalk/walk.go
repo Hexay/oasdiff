@@ -50,7 +50,6 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 	if w.seen == nil {
 		w.seen = make(map[walkVisit]struct{})
 	}
-	path := property.FullName()
 
 	visit := walkVisit{schemaDiff: schemaDiff, underAllOf: property.UnderAllOf, negated: property.Negated}
 	if w.arrive != nil {
@@ -61,6 +60,7 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 	}
 	w.seen[visit] = struct{}{}
 
+	path := property.FullName()
 	if w.enter != nil && path != "" {
 		w.enter(property, schemaDiff)
 	}
@@ -70,6 +70,14 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 	walkSubSchema := func(path string, subSchemaDiff *diff.SchemaDiff) {
 		if subSchemaDiff != nil {
 			w.walk(property.subSchema(schemaDiff, path), subSchemaDiff)
+		}
+	}
+
+	// walkKeyword walks the sub-schema of a keyword that holds just one. It
+	// builds the path only if the sub-schema changed, since most did not.
+	walkKeyword := func(keyword string, subSchemaDiff *diff.SchemaDiff) {
+		if subSchemaDiff != nil {
+			walkSubSchema(path+"/"+keyword, subSchemaDiff)
 		}
 	}
 
@@ -91,7 +99,9 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 		}
 	}
 
-	walkSubSchema(propertyFullName(path, "items"), schemaDiff.ItemsDiff)
+	if schemaDiff.ItemsDiff != nil {
+		walkSubSchema(propertyFullName(path, "items"), schemaDiff.ItemsDiff)
+	}
 
 	if schemaDiff.PropertiesDiff != nil {
 		if w.added != nil {
@@ -109,7 +119,9 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 		}
 	}
 
-	walkSubSchema(propertyFullName(path, "additionalProperties"), schemaDiff.AdditionalPropertiesDiff)
+	if schemaDiff.AdditionalPropertiesDiff != nil {
+		walkSubSchema(propertyFullName(path, "additionalProperties"), schemaDiff.AdditionalPropertiesDiff)
+	}
 
 	// OpenAPI 3.1 / JSON Schema 2020-12 sub-schema fields
 	if schemaDiff.PrefixItemsDiff != nil {
@@ -118,19 +130,19 @@ func (w walker) walk(property Property, schemaDiff *diff.SchemaDiff) {
 		}
 	}
 
-	walkSubSchema(path+"/contains", schemaDiff.ContainsDiff)
-	walkSubSchema(path+"/propertyNames", schemaDiff.PropertyNamesDiff)
-	walkSubSchema(path+"/unevaluatedItems", schemaDiff.UnevaluatedItemsDiff)
-	walkSubSchema(path+"/unevaluatedProperties", schemaDiff.UnevaluatedPropertiesDiff)
-	walkSubSchema(path+"/if", schemaDiff.IfDiff)
-	walkSubSchema(path+"/then", schemaDiff.ThenDiff)
-	walkSubSchema(path+"/else", schemaDiff.ElseDiff)
+	walkKeyword("contains", schemaDiff.ContainsDiff)
+	walkKeyword("propertyNames", schemaDiff.PropertyNamesDiff)
+	walkKeyword("unevaluatedItems", schemaDiff.UnevaluatedItemsDiff)
+	walkKeyword("unevaluatedProperties", schemaDiff.UnevaluatedPropertiesDiff)
+	walkKeyword("if", schemaDiff.IfDiff)
+	walkKeyword("then", schemaDiff.ThenDiff)
+	walkKeyword("else", schemaDiff.ElseDiff)
 
 	if schemaDiff.NotDiff != nil {
 		w.walk(property.negation(schemaDiff, path+"/not"), schemaDiff.NotDiff)
 	}
 
-	walkSubSchema(path+"/contentSchema", schemaDiff.ContentSchemaDiff)
+	walkKeyword("contentSchema", schemaDiff.ContentSchemaDiff)
 
 	if schemaDiff.PatternPropertiesDiff != nil {
 		for _, i := range slices.Sorted(maps.Keys(schemaDiff.PatternPropertiesDiff.Modified)) {
